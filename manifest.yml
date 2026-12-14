@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# TicketBridge – Forge app manifest
+# Docs: https://developer.atlassian.com/platform/forge/manifest-reference/
+#
+# - modules:     where the app appears in Jira and which code runs
+# - resources:   frontend bundles (UI Kit, written in React + TypeScript)
+# - permissions: Jira API scopes the app may use (keep this list minimal)
+# - app.id:      the registered app. Each developer either uses this shared app
+#                (ask to be added as a contributor) or runs `forge register` locally
+#                — see README "Working on your own copy". Do NOT commit a changed id.
+# ---------------------------------------------------------------------------
+modules:
+  # Panel on the Jira / Jira Service Management issue view.
+  jira:issuePanel:
+    - key: ticketbridge-issue-panel
+      title: TicketBridge
+      resource: main
+      resolver:
+        function: resolver
+      render: native # UI Kit (rendered natively by Jira)
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # Backend: one function hosting all resolvers (src/backend/resolvers).
+  function:
+    - key: resolver
+      handler: index.handler # -> `handler` export of src/index.ts
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+
+permissions:
+  scopes:
+    - read:jira-work  # read support ticket + search engineering issues
+    - write:jira-work # (planned) create issue links and add comments
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/7af38381-44bb-4eb5-b3a5-f943473cdf22
