@@ -1,7 +1,7 @@
 import React from 'react';
 import { Inline, Lozenge, Spinner, Stack, Strong, Text } from '@forge/react';
 import type { SupportTicket } from '../../shared/types';
-import { formatRelativeTime, statusAppearance } from '../utils/format';
+import { formatRelativeTime, statusAppearance, truncate } from '../utils/format';
 import { Placeholder } from './Placeholder';
 import { SectionCard } from './SectionCard';
 
@@ -22,7 +22,7 @@ export const CurrentTicketSection = ({ ticket, isLoading }: Props) => (
         <Text>
           <Strong>{ticket.key}</Strong> · {ticket.summary}
         </Text>
-        {ticket.description && <Text>{ticket.description}</Text>}
+        {ticket.description && <Text>{truncate(ticket.description, 300)}</Text>}
         <Inline space="space.200" shouldWrap>
           <Text size="small">Reporter: {ticket.reporter}</Text>
           <Text size="small">Priority: {ticket.priority}</Text>

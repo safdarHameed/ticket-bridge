@@ -24,7 +24,7 @@ export const SuggestionsSection = ({ suggestions, selectedKey, onSelect }: Props
     aside={suggestions && <Lozenge>{`${suggestions.length} found`}</Lozenge>}
   >
     {!suggestions && <Placeholder>Click "Analyze Ticket" to find matching engineering issues.</Placeholder>}
-    {suggestions?.length === 0 && <Placeholder>No matching engineering issues found.</Placeholder>}
+    {suggestions?.length === 0 && <Placeholder>No engineering issue is close enough to suggest.</Placeholder>}
     {suggestions?.map(({ issue, confidence }) => {
       const level = confidenceLevel(confidence);
       const isSelected = issue.key === selectedKey;
