@@ -3,16 +3,16 @@
  *
  * All Jira calls go through this file so resolvers stay small and the API surface is
  * easy to test and swap. Requests use `asUser()`, so Jira enforces the permissions of
- * the person viewing the panel.
+ * the person viewing the panel: an agent is only ever shown issues they may see.
  *
- * Status: the functions below are implemented but NOT yet called — resolvers return
- * mock data for the hackathon starter. Wire them in where the TODOs in
- * `resolvers/index.ts` point.
+ * Status: reading (ticket + search) is live. `createIssueLink` and `addComment` are
+ * implemented but not yet called — see the TODOs in `resolvers/index.ts`.
  *
  * REST docs: https://developer.atlassian.com/cloud/jira/platform/rest/v3/
  */
 import api, { route } from '@forge/api';
 import type { EngineeringIssue, StatusCategory, SupportTicket } from '../../shared/types';
+import { adfToText } from '../utils/adf';
 
 /** Minimal shape of the Jira issue fields we request. */
 interface JiraIssueResponse {
@@ -25,12 +25,30 @@ interface JiraIssueResponse {
     priority?: { name: string } | null;
     status: { name: string; statusCategory: { key: string } };
     project?: { name: string };
+    issuetype?: { name: string } | null;
+    labels?: string[];
+    components?: { name: string }[];
     created: string;
     updated: string;
   };
 }
 
-const ISSUE_FIELDS = 'summary,description,reporter,assignee,priority,status,project,created,updated';
+/**
+ * An engineering issue plus the text the matcher needs. Kept out of `shared/types` so
+ * descriptions of every candidate are not sent to the browser.
+ */
+export interface CandidateIssue extends EngineeringIssue {
+  description: string;
+  issueType: string;
+  labels: string[];
+  components: string[];
+}
+
+const ISSUE_FIELDS =
+  'summary,description,reporter,assignee,priority,status,project,issuetype,labels,components,created,updated';
+
+/** Jira's limit for one page of the JQL search endpoint when fields are requested. */
+const MAX_PAGE_SIZE = 100;
 
 const toStatusCategory = (key: string): StatusCategory =>
   key === 'done' || key === 'indeterminate' ? key : 'new';
@@ -54,8 +72,7 @@ export async function getSupportTicket(issueKey: string): Promise<SupportTicket>
   return {
     key,
     summary: fields.summary,
-    // TODO(jira): convert ADF description to plain text for display / AI input.
-    description: '',
+    description: adfToText(fields.description),
     reporter: fields.reporter?.displayName ?? 'Unknown',
     priority: fields.priority?.name ?? 'None',
     status: fields.status.name,
@@ -68,16 +85,20 @@ export async function getSupportTicket(issueKey: string): Promise<SupportTicket>
  * Search engineering issues as candidates for matching.
  * Example JQL: `project in (ENG, PAY) AND statusCategory != Done ORDER BY updated DESC`
  */
-export async function searchEngineeringIssues(jql: string, maxResults = 20): Promise<EngineeringIssue[]> {
+export async function searchEngineeringIssues(jql: string, maxResults = 50): Promise<CandidateIssue[]> {
   const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jql, maxResults, fields: ISSUE_FIELDS.split(',') }),
+    body: JSON.stringify({
+      jql,
+      maxResults: Math.min(maxResults, MAX_PAGE_SIZE),
+      fields: ISSUE_FIELDS.split(','),
+    }),
   });
   await ensureOk(response as unknown as Response, 'Search issues');
-  const { issues } = (await response.json()) as { issues: JiraIssueResponse[] };
+  const { issues } = (await response.json()) as { issues?: JiraIssueResponse[] };
 
-  return issues.map(({ key, fields }) => ({
+  return (issues ?? []).map(({ key, fields }) => ({
     key,
     summary: fields.summary,
     projectName: fields.project?.name ?? '',
@@ -86,6 +107,10 @@ export async function searchEngineeringIssues(jql: string, maxResults = 20): Pro
     assignee: fields.assignee?.displayName ?? null,
     priority: fields.priority?.name ?? 'None',
     updatedAt: fields.updated,
+    description: adfToText(fields.description),
+    issueType: fields.issuetype?.name ?? '',
+    labels: fields.labels ?? [],
+    components: (fields.components ?? []).map((component) => component.name),
   }));
 }
 

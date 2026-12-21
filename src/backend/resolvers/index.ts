@@ -10,7 +10,7 @@
  */
 import { makeResolver, type Request } from '@forge/resolver';
 import type { ActionResult, ResolverDefinitions, TargetIssuePayload } from '../../shared/types';
-import { buildMockSupportTicket } from '../mocks/mockData';
+import { getSupportTicket } from '../services/jiraService';
 import { findMatches } from '../services/matchingService';
 
 /** Jira issue keys look like "ENG-123". */
@@ -35,27 +35,21 @@ function requireTargetIssueKey(payload: TargetIssuePayload | undefined): string 
 
 export const handler = makeResolver<ResolverDefinitions>({
   /** The support ticket the panel is open on. */
-  getCurrentTicket: ({ context }) => {
-    const issueKey = getContextIssueKey(context);
-    // TODO(jira): replace mock with `await jiraService.getSupportTicket(issueKey)`.
-    return buildMockSupportTicket(issueKey);
-  },
+  getCurrentTicket: ({ context }) => getSupportTicket(getContextIssueKey(context)),
 
   /** "Analyze Ticket": find engineering issues that match the support ticket. */
   analyzeTicket: async ({ context }) => {
     const issueKey = getContextIssueKey(context);
     console.log(`[analyzeTicket] analyzing ${issueKey}`);
 
-    // TODO(jira): load the real ticket via jiraService.getSupportTicket(issueKey).
-    const ticket = buildMockSupportTicket(issueKey);
-    const suggestions = await findMatches(ticket);
+    const ticket = await getSupportTicket(issueKey);
+    const result = await findMatches(ticket);
+    console.log(
+      `[analyzeTicket] ${issueKey}: ${result.verdict} via ${result.source}, ` +
+        `${result.suggestions.length} suggestion(s) from ${result.candidatesConsidered} candidate(s)`,
+    );
 
-    return {
-      ticket,
-      suggestions,
-      analyzedAt: new Date().toISOString(),
-      source: 'mock',
-    };
+    return { ...result, ticket, analyzedAt: new Date().toISOString() };
   },
 
   /** Link the support ticket to a suggested engineering issue. */
@@ -64,8 +58,7 @@ export const handler = makeResolver<ResolverDefinitions>({
     const targetKey = requireTargetIssueKey(payload);
     console.log(`[linkIssue] ${supportKey} -> ${targetKey} (mock)`);
 
-    // TODO(jira): `await jiraService.createIssueLink(supportKey, targetKey)` once the
-    // engineering issues are real (mock keys like ENG-1042 don't exist on your site).
+    // TODO(jira): `await jiraService.createIssueLink(supportKey, targetKey)`.
     return { success: true, message: `Mock: would link ${supportKey} to ${targetKey}.` };
   },
 

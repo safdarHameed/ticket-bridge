@@ -12,6 +12,7 @@ export type StatusCategory = 'new' | 'indeterminate' | 'done';
 export interface SupportTicket {
   key: string;
   summary: string;
+  /** Plain text (converted from Jira's ADF). */
   description: string;
   reporter: string;
   priority: string;
@@ -32,24 +33,53 @@ export interface EngineeringIssue {
   updatedAt: string; // ISO 8601
 }
 
+/**
+ * How a suggested issue relates to the support ticket.
+ *  - same_problem:     fixing the issue would plausibly resolve what the customer saw
+ *  - possibly_related: same area and a compatible failure, but not confirmed
+ *  - lookalike:        shares a feature or wording, but describes a different failure
+ */
+export type MatchRelationship = 'same_problem' | 'possibly_related' | 'lookalike';
+
 /** One suggested match produced by the matching service. */
 export interface MatchSuggestion {
   issue: EngineeringIssue;
   /** 0–1. Rendered as a percentage. */
   confidence: number;
+  relationship: MatchRelationship;
   /** Human-readable reason the issue was suggested. */
   explanation: string;
   /** Short tags describing what matched (keywords, component, error code, ...). */
   matchedSignals: string[];
+  /** What does not line up, or what is unconfirmed. Empty when nothing stands out. */
+  differences: string[];
 }
+
+/**
+ * Overall outcome of an analysis.
+ *  - match:     one issue is a confident match
+ *  - uncertain: there are plausible candidates, but the agent has to judge
+ *  - no_match:  not enough evidence to suggest any issue
+ */
+export type AnalysisVerdict = 'match' | 'uncertain' | 'no_match';
 
 /** Result of running "Analyze Ticket". */
 export interface AnalysisResult {
   ticket: SupportTicket;
+  /** Sorted by confidence, best first. */
   suggestions: MatchSuggestion[];
+  verdict: AnalysisVerdict;
+  /** One or two sentences summarising the outcome for the agent. */
+  assessment: string;
+  /** Detail from the customer that would settle an uncertain result, if any. */
+  missingInformation: string | null;
+  /** How many engineering issues were compared against the ticket. */
+  candidatesConsidered: number;
   analyzedAt: string; // ISO 8601
-  /** Where suggestions came from. Only 'mock' exists today. */
-  source: 'mock' | 'ai';
+  /** 'ai' = Forge LLM matching. 'keyword' = word-overlap fallback when AI is unavailable. */
+  source: 'ai' | 'keyword';
+  /** Set when something degraded the result (e.g. AI unavailable). */
+  notice: string | null;
 }
 
 /** Generic response for actions such as linking issues or adding comments. */

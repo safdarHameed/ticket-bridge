@@ -25,6 +25,12 @@ modules:
     - key: resolver
       handler: index.handler # -> `handler` export of src/index.ts
 
+  # AI matching through Forge LLMs (Claude, hosted by Atlassian: no API key, no egress).
+  llm:
+    - key: ticketbridge-llm
+      model:
+        - claude
+
 resources:
   - key: main
     path: src/frontend/index.tsx

@@ -8,9 +8,10 @@ issue panel analyzes it and suggests engineering issues that probably describe t
 problem, with a confidence score and an explanation. The agent can then link the issues or
 post a comment without leaving the ticket.
 
-> **Status: hackathon starter.** The UI, backend and Jira API layer are in place, but all
-> data is **mocked**. There is no real AI yet. Look for `TODO(ai)`, `TODO(jira)` and
-> `TODO(automation)` comments to see where to build next.
+> **Status: hackathon build.** Finding, matching and explaining are live: the panel reads the
+> real ticket, searches real engineering issues and asks Claude (through Forge LLMs) which one
+> is the same problem. **Link Issue** and **Add Comment** still return mock messages. Look for
+> `TODO(jira)` and `TODO(automation)` comments to see where to build next.
 
 ---
 
@@ -43,13 +44,15 @@ post a comment without leaving the ticket.
  ┌──────────────────────────────────────────┐
  │  Forge function "resolver"               │   src/backend
  │  resolvers/   – validate input, routing  │
- │  services/    – matchingService (AI)     │
+ │  services/    – candidateService (find)  │
+ │               – llmMatcher (match)       │
+ │               – keywordMatcher (fallback)│
  │               – jiraService (REST API)   │
- │  mocks/       – mock data for now        │
- └────────────────────┬─────────────────────┘
-                      │ @forge/api  requestJira (asUser)
-                      ▼
-               Jira Cloud REST API v3
+ └──────────┬─────────────────────┬─────────┘
+            │ @forge/api          │ @forge/llm
+            │ requestJira(asUser) │ chat()
+            ▼                     ▼
+   Jira Cloud REST API v3    Forge LLMs (Claude)
 ```
 
 - **Frontend:** [UI Kit](https://developer.atlassian.com/platform/forge/ui-kit/). React
@@ -60,16 +63,36 @@ post a comment without leaving the ticket.
   `makeResolver` (backend) and `makeInvoke` (frontend). If the UI and backend disagree on a
   name or payload, TypeScript fails to compile.
 - **Permissions:** `read:jira-work` and `write:jira-work` (for linking and commenting later).
+- **AI:** the `llm` module in `manifest.yml` gives the app Claude through
+  [Forge LLMs](https://go.atlassian.com/forge-llms-api-reference/). It is hosted by Atlassian,
+  so there is no API key to manage and no external egress.
+
+### How a ticket is analysed
+1. **Find** (`candidateService`): two Jira searches run as the viewing user and are merged: the
+   100 most recently updated issues in scope, and issues containing the ticket's distinctive
+   words. Scope is every project except the ticket's own, or the `ENGINEERING_JQL` variable.
+   If more than 40 issues come back, the best keyword hits plus the 10 most recent are kept.
+2. **Match** (`llmMatcher`): Claude classifies each plausible issue as *same problem*,
+   *possibly related* or *lookalike* (same feature, different failure) with a confidence.
+   Issue keys it returns are checked against the candidates; status and assignee always come
+   from Jira.
+3. **Explain** (`matchingService`): the result gets a verdict. **Match** needs a *same problem*
+   issue at 80% or more. 50% to 80% is **uncertain** and the agent decides. Below that the
+   panel says there is **not enough evidence**, and names the detail worth asking the customer for.
+
+If the AI fails or takes longer than 18 s, `keywordMatcher` answers instead. Its results are
+labelled "Keyword match", capped at 60% and never produce a **match** verdict.
 
 ### Panel sections
-| Section | Source today | Future |
-|---|---|---|
-| Current support ticket | Mock, using the real issue key | `jiraService.getSupportTicket` |
-| Suggested engineering issues | `MOCK_SUGGESTIONS` | `matchingService.findMatches` (AI) |
-| Match confidence | Mock score | AI score |
-| Issue status and assignee | Mock | Jira search results |
-| Match explanation | Mock text + matched signals | AI explanation |
-| Link Issue / Add Comment | Mock success message | `jiraService.createIssueLink` / `addComment` |
+| Section | Source |
+|---|---|
+| Verdict banner | `matchingService` verdict + AI assessment |
+| Current support ticket | `jiraService.getSupportTicket` |
+| Suggested engineering issues | `matchingService.findMatches` |
+| Match confidence | AI probability, capped by relationship |
+| Issue status and assignee | Jira search results |
+| Match explanation | AI explanation, matched signals, what doesn't line up |
+| Link Issue / Add Comment | Mock message (next: `jiraService.createIssueLink` / `addComment`) |
 
 ---
 
@@ -91,9 +114,12 @@ post a comment without leaving the ticket.
     ├── backend/
     │   ├── resolvers/index.ts   # getCurrentTicket, analyzeTicket, linkIssue, addComment
     │   ├── services/
-    │   │   ├── jiraService.ts   # Jira REST API calls (implemented, not yet wired)
-    │   │   └── matchingService.ts # Matching logic (mock → AI)
-    │   └── mocks/mockData.ts    # Mock ticket + suggestions
+    │   │   ├── jiraService.ts       # Jira REST API calls
+    │   │   ├── candidateService.ts  # Find: which issues to compare against
+    │   │   ├── llmMatcher.ts        # Match: prompt, Forge LLM call, response checks
+    │   │   ├── keywordMatcher.ts    # Shortlisting + fallback when AI is unavailable
+    │   │   └── matchingService.ts   # Orchestrates find → match → explain, sets the verdict
+    │   └── utils/                   # adf.ts (ADF → text), text.ts (keyword extraction)
     └── frontend/
         ├── index.tsx            # Frontend entry (manifest: resources.main)
         ├── App.tsx              # Dashboard layout
@@ -103,6 +129,7 @@ post a comment without leaving the ticket.
         └── components/          # Reusable, presentational sections
             ├── SectionCard.tsx
             ├── Placeholder.tsx
+            ├── VerdictSection.tsx
             ├── CurrentTicketSection.tsx
             ├── SuggestionsSection.tsx
             ├── ConfidenceSection.tsx
@@ -204,28 +231,29 @@ npm run check               # typecheck + eslint + forge lint
 ## Secrets & configuration
 
 - **Never commit secrets.** `.env` and `.env.*` are git-ignored; only `.env.example` is committed.
-- Forge apps **don't read `.env` at runtime**. Store runtime secrets (such as a future AI API key)
-  as encrypted Forge variables:
+- Forge apps **don't read `.env` at runtime**. Runtime settings are Forge variables, read in
+  backend code with `process.env.<NAME>`. Each environment has its own values. Both of these
+  are optional:
   ```bash
-  forge variables set --encrypt -e development AI_API_KEY <value>
+  # Which issues count as engineering work (a JQL filter, without ORDER BY)
+  forge variables set -e development ENGINEERING_JQL 'project in (ENG, PAY)'
+  # Pin a model instead of the newest active Sonnet (ids: Forge LLMs reference)
+  forge variables set -e development LLM_MODEL <model-id>
   ```
-  Read them in backend code with `process.env.AI_API_KEY`. Each environment has its own values.
-- Calls to external services, such as an AI provider, must be declared in `manifest.yml`
-  under `permissions.external.fetch.backend`.
+  Add `--encrypt` for real secrets.
+- AI runs on Forge LLMs, so no AI key is needed. Calls to any other external service must be
+  declared in `manifest.yml` under `permissions.external.fetch.backend`.
 
 ---
 
 ## Roadmap / where to start
 
-1. **Real support ticket:** in `resolvers/index.ts`, replace `buildMockSupportTicket` with
-   `jiraService.getSupportTicket` (`TODO(jira)`), and convert the ADF description to text.
-2. **Candidate search:** use `jiraService.searchEngineeringIssues(jql)` with a configurable
-   JQL (for example engineering projects that aren't Done).
-3. **AI matching:** implement `matchingService.findMatches` (`TODO(ai)`). Store the key as a
-   Forge variable and declare the egress domain.
-4. **Actions:** wire `linkIssue` / `addComment` to `jiraService` (`TODO(jira)`).
-5. **Automation:** notify assignees, auto-link on high confidence (`TODO(automation)`).
-6. **Settings:** an admin page module for the JQL, thresholds and link type.
+1. **Actions:** wire `linkIssue` / `addComment` to `jiraService` (`TODO(jira)`).
+2. **Tune matching:** run the sample tickets, then adjust the prompt in `llmMatcher.ts` and the
+   thresholds in `matchingService.ts` (keep `frontend/utils/format.ts` in step).
+3. **Automation:** notify assignees, auto-link on high confidence (`TODO(automation)`).
+4. **Settings:** an admin page module for the JQL, thresholds and link type.
+5. **Caching:** store results per ticket in Forge storage to save tokens (needs `storage:app`).
 
 ---
 
@@ -241,6 +269,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 |---|---|
 | `Forge CLI supports Node.js 22.x or 24.x` | Switch Node: `nvm use`, or put node@24 first on `PATH` |
 | Panel not visible on the issue | Click the **Apps** button (or the TicketBridge icon) under the issue title; check `forge install list` |
+| Lozenge says "Keyword match" | The AI call failed or timed out; the yellow notice and `npm run logs` give the reason. If it is a timeout, set `LLM_MODEL` to a faster (Haiku) model |
+| No candidates found | Set `ENGINEERING_JQL`; searches run as the viewing user, so they need access to the engineering project |
 | Panel spins / shows an error | Look at the tunnel terminal or `npm run logs`; make sure you deployed after manifest changes |
 | `Not logged in` | `forge login` in a regular terminal (it needs interactive input) |
 | Deploy says "approval requested" | Scope change → `forge deploy -e development --approve MAJOR_VERSION_RULE`, then `forge install --upgrade` |

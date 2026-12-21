@@ -10,6 +10,7 @@ import { CurrentTicketSection } from './components/CurrentTicketSection';
 import { ExplanationSection } from './components/ExplanationSection';
 import { IssueDetailsSection } from './components/IssueDetailsSection';
 import { SuggestionsSection } from './components/SuggestionsSection';
+import { VerdictSection } from './components/VerdictSection';
 import { useTicketBridge } from './hooks/useTicketBridge';
 import { formatRelativeTime } from './utils/format';
 
@@ -21,9 +22,11 @@ export const App = () => {
       {/* Header: data source + primary action */}
       <Inline spread="space-between" alignBlock="center">
         <Inline space="space.100" alignBlock="center">
-          <Lozenge appearance="new" isBold>
-            Mock data
-          </Lozenge>
+          {tb.analysis && (
+            <Lozenge appearance={tb.analysis.source === 'ai' ? 'new' : 'moved'} isBold>
+              {tb.analysis.source === 'ai' ? 'AI match' : 'Keyword match'}
+            </Lozenge>
+          )}
           {tb.analysis && <Text size="small">Analyzed {formatRelativeTime(tb.analysis.analyzedAt)}</Text>}
         </Inline>
         <LoadingButton
@@ -41,6 +44,8 @@ export const App = () => {
           <Text>{tb.error}</Text>
         </SectionMessage>
       )}
+
+      {tb.analysis && <VerdictSection analysis={tb.analysis} />}
 
       <CurrentTicketSection ticket={tb.ticket} isLoading={tb.isLoadingTicket} />
       <SuggestionsSection
