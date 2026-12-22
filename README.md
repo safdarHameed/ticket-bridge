@@ -8,10 +8,10 @@ issue panel analyzes it and suggests engineering issues that probably describe t
 problem, with a confidence score and an explanation. The agent can then link the issues or
 post a comment without leaving the ticket.
 
-> **Status: hackathon build.** Finding, matching and explaining are live: the panel reads the
-> real ticket, searches real engineering issues and asks Claude (through Forge LLMs) which one
-> is the same problem. **Link Issue** and **Add Comment** still return mock messages. Look for
-> `TODO(jira)` and `TODO(automation)` comments to see where to build next.
+> **Status: hackathon build.** The full flow is live: the panel reads the real ticket, searches
+> real engineering issues, asks Claude (through Forge LLMs) which one is the same problem, and
+> can link the issues or add an internal comment. Look for `TODO(jira)` and `TODO(automation)`
+> comments to see where to build next.
 
 ---
 
@@ -62,7 +62,7 @@ post a comment without leaving the ticket.
 - **Typed contract:** `ResolverDefinitions` in `src/shared/types.ts` is shared by Forge's
   `makeResolver` (backend) and `makeInvoke` (frontend). If the UI and backend disagree on a
   name or payload, TypeScript fails to compile.
-- **Permissions:** `read:jira-work` and `write:jira-work` (for linking and commenting later).
+- **Permissions:** `read:jira-work` and `write:jira-work` (for linking and commenting).
 - **AI:** the `llm` module in `manifest.yml` gives the app Claude through
   [Forge LLMs](https://go.atlassian.com/forge-llms-api-reference/). It is hosted by Atlassian,
   so there is no API key to manage and no external egress.
@@ -92,7 +92,7 @@ labelled "Keyword match", capped at 60% and never produce a **match** verdict.
 | Match confidence | AI probability, capped by relationship |
 | Issue status and assignee | Jira search results |
 | Match explanation | AI explanation, matched signals, what doesn't line up |
-| Link Issue / Add Comment | Mock message (next: `jiraService.createIssueLink` / `addComment`) |
+| Link Issue / Add Comment | `jiraService.createIssueLink` ("Relates" link) / `addInternalComment` (internal note) |
 
 ---
 
@@ -248,12 +248,11 @@ npm run check               # typecheck + eslint + forge lint
 
 ## Roadmap / where to start
 
-1. **Actions:** wire `linkIssue` / `addComment` to `jiraService` (`TODO(jira)`).
-2. **Tune matching:** run the sample tickets, then adjust the prompt in `llmMatcher.ts` and the
+1. **Tune matching:** run the sample tickets, then adjust the prompt in `llmMatcher.ts` and the
    thresholds in `matchingService.ts` (keep `frontend/utils/format.ts` in step).
-3. **Automation:** notify assignees, auto-link on high confidence (`TODO(automation)`).
-4. **Settings:** an admin page module for the JQL, thresholds and link type.
-5. **Caching:** store results per ticket in Forge storage to save tokens (needs `storage:app`).
+2. **Automation:** notify assignees, auto-link on high confidence (`TODO(automation)`).
+3. **Settings:** an admin page module for the JQL, thresholds and link type.
+4. **Caching:** store results per ticket in Forge storage to save tokens (needs `storage:app`).
 
 ---
 

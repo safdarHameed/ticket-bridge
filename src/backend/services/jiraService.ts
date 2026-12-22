@@ -5,9 +5,6 @@
  * easy to test and swap. Requests use `asUser()`, so Jira enforces the permissions of
  * the person viewing the panel: an agent is only ever shown issues they may see.
  *
- * Status: reading (ticket + search) is live. `createIssueLink` and `addComment` are
- * implemented but not yet called — see the TODOs in `resolvers/index.ts`.
- *
  * REST docs: https://developer.atlassian.com/cloud/jira/platform/rest/v3/
  */
 import api, { route } from '@forge/api';
@@ -128,8 +125,11 @@ export async function createIssueLink(supportKey: string, engineeringKey: string
   await ensureOk(response as unknown as Response, 'Create issue link');
 }
 
-/** Add a plain-text comment to an issue (converted to minimal ADF). */
-export async function addComment(issueKey: string, text: string): Promise<void> {
+/**
+ * Add a plain-text comment to an issue (converted to minimal ADF). In Jira Service
+ * Management it is an internal note, so customers never see engineering issue keys.
+ */
+export async function addInternalComment(issueKey: string, text: string): Promise<void> {
   const response = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -139,6 +139,7 @@ export async function addComment(issueKey: string, text: string): Promise<void> 
         version: 1,
         content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
       },
+      properties: [{ key: 'sd.public.comment', value: { internal: true } }],
     }),
   });
   await ensureOk(response as unknown as Response, `Add comment to ${issueKey}`);

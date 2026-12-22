@@ -38,7 +38,7 @@ resources:
 permissions:
   scopes:
     - read:jira-work  # read support ticket + search engineering issues
-    - write:jira-work # (planned) create issue links and add comments
+    - write:jira-work # create issue links and add comments
 
 app:
   runtime:

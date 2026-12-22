@@ -10,7 +10,7 @@
  */
 import { makeResolver, type Request } from '@forge/resolver';
 import type { ActionResult, ResolverDefinitions, TargetIssuePayload } from '../../shared/types';
-import { getSupportTicket } from '../services/jiraService';
+import { addInternalComment, createIssueLink, getSupportTicket } from '../services/jiraService';
 import { findMatches } from '../services/matchingService';
 
 /** Jira issue keys look like "ENG-123". */
@@ -25,10 +25,13 @@ function getContextIssueKey(context: Request['context']): string {
   return key;
 }
 
-function requireTargetIssueKey(payload: TargetIssuePayload | undefined): string {
+function requireTargetIssueKey(payload: TargetIssuePayload | undefined, supportKey: string): string {
   const key = payload?.targetIssueKey?.trim().toUpperCase();
   if (!key || !ISSUE_KEY_PATTERN.test(key)) {
     throw new Error('A valid target issue key (e.g. ENG-123) is required.');
+  }
+  if (key === supportKey) {
+    throw new Error('The target must be a different issue from the support ticket.');
   }
   return key;
 }
@@ -53,26 +56,26 @@ export const handler = makeResolver<ResolverDefinitions>({
   },
 
   /** Link the support ticket to a suggested engineering issue. */
-  linkIssue: ({ payload, context }): ActionResult => {
+  linkIssue: async ({ payload, context }): Promise<ActionResult> => {
     const supportKey = getContextIssueKey(context);
-    const targetKey = requireTargetIssueKey(payload);
-    console.log(`[linkIssue] ${supportKey} -> ${targetKey} (mock)`);
+    const targetKey = requireTargetIssueKey(payload, supportKey);
 
-    // TODO(jira): `await jiraService.createIssueLink(supportKey, targetKey)`.
-    return { success: true, message: `Mock: would link ${supportKey} to ${targetKey}.` };
+    await createIssueLink(supportKey, targetKey);
+    console.log(`[linkIssue] ${supportKey} -> ${targetKey}`);
+    return { success: true, message: `Linked ${supportKey} to ${targetKey}. Refresh the page to see the link.` };
   },
 
-  /** Post a comment on the support ticket referencing the engineering issue. */
-  addComment: ({ payload, context }): ActionResult => {
+  /** Post an internal comment on the support ticket referencing the engineering issue. */
+  addComment: async ({ payload, context }): Promise<ActionResult> => {
     const supportKey = getContextIssueKey(context);
-    const targetKey = requireTargetIssueKey(payload);
-    console.log(`[addComment] on ${supportKey} about ${targetKey} (mock)`);
+    const targetKey = requireTargetIssueKey(payload, supportKey);
 
-    // TODO(jira): `await jiraService.addComment(supportKey, <text>)`.
     // TODO(automation): optionally notify the engineering assignee / transition the ticket.
+    await addInternalComment(supportKey, `Tracked in engineering issue ${targetKey}.`);
+    console.log(`[addComment] on ${supportKey} about ${targetKey}`);
     return {
       success: true,
-      message: `Mock: would comment on ${supportKey}: "Tracked in engineering issue ${targetKey}."`,
+      message: `Internal comment added to ${supportKey}. Refresh the page to see it.`,
     };
   },
 });
